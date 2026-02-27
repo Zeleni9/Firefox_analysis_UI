@@ -28,6 +28,7 @@ Click any domain to expand and see every individual URL visited that day:
 - Visit counts per domain and per URL
 - Favicons for quick recognition
 - Today highlighted in orange
+- **Search** — full-text search across all titles and URLs (press `Esc` or click Close to dismiss)
 
 **Usage:**
 
@@ -35,6 +36,19 @@ Click any domain to expand and see every individual URL visited that day:
 pip install flask
 python visualize.py -f /path/to/places.sqlite
 # Open http://localhost:5000
+```
+
+### `visualize_chrome.py` — Chrome history visualizer (SQLite or Takeout JSON)
+
+Same kanban UI as `visualize.py` (week/month views, search) but works with either:
+
+- Chrome `History` SQLite file
+- Google Takeout `Chrome/History.json` (`Browser History` entries with `time_usec`)
+
+```bash
+python visualize_chrome.py -f /path/to/History
+# or
+python visualize_chrome.py -f /path/to/Takeout/Chrome/History.json
 ```
 
 ---

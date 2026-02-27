@@ -35,6 +35,19 @@ URL_QUERY = """
     ORDER BY visits DESC
 """
 
+SEARCH_QUERY = """
+    SELECT p.url, p.title,
+           date(h.visit_date / 1000000, 'unixepoch', 'localtime') AS day,
+           COUNT(*) AS visits
+    FROM moz_historyvisits h
+    JOIN moz_places p ON h.place_id = p.id
+    WHERE p.url LIKE 'http%'
+      AND (p.url LIKE :q OR p.title LIKE :q)
+    GROUP BY p.id
+    ORDER BY visits DESC
+    LIMIT 200
+"""
+
 def open_db():
     uri = "file:" + DB_PATH.replace("?", "%3F") + "?mode=ro&immutable=1"
     return sqlite3.connect(uri, uri=True)
@@ -100,6 +113,31 @@ def api_urls():
         {"url": row["url"], "title": row["title"] or row["url"], "visits": row["visits"]}
         for row in rows
     ])
+
+@app.route("/api/search")
+def api_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify([])
+    try:
+        conn = open_db()
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(SEARCH_QUERY, {"q": f"%{q}%"}).fetchall()
+        conn.close()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify([
+        {
+            "url": row["url"],
+            "title": row["title"] or row["url"],
+            "domain": extract_domain(row["url"]),
+            "day": row["day"],
+            "visits": row["visits"],
+        }
+        for row in rows
+    ])
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Firefox history visualizer")

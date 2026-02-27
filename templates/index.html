@@ -159,6 +159,91 @@ header h1 span { color: #ff7139; }
 
 .empty { color: #ccc; font-size: 0.73rem; text-align: center; padding: 1.5rem 0; }
 .loading { display: flex; align-items: center; justify-content: center; height: 100%; color: #aaa; font-size: 0.9rem; }
+
+/* ── Search panel ── */
+#content { flex: 1; position: relative; overflow: hidden; }
+#board { position: absolute; inset: 0; overflow: auto; padding: 0.85rem; }
+
+#search-panel {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: #f0f2f5;
+  flex-direction: column;
+  padding: 1rem;
+  gap: 0.75rem;
+  overflow: hidden;
+}
+#search-panel.visible { display: flex; }
+
+.search-bar {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+#search-input {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+  font-size: 0.9rem;
+  outline: none;
+  background: #fff;
+}
+#search-input:focus { border-color: #ff7139; box-shadow: 0 0 0 2px rgba(255,113,57,0.15); }
+
+#search-results {
+  flex: 1;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+}
+.search-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #aaa;
+  font-size: 0.85rem;
+}
+.sr-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid #f5f5f5;
+  text-decoration: none;
+  color: inherit;
+}
+.sr-item:last-child { border-bottom: none; }
+.sr-item:hover { background: #fafafa; }
+.sr-meta { flex: 1; overflow: hidden; }
+.sr-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1a1a2e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr-url {
+  font-size: 0.69rem;
+  color: #999;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.sr-right {
+  flex-shrink: 0;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.sr-date { font-size: 0.65rem; color: #bbb; }
 </style>
 </head>
 <body>
@@ -176,9 +261,23 @@ header h1 span { color: #ff7139; }
     <button class="btn active" id="btn-week" onclick="setView('week')">Week</button>
     <button class="btn" id="btn-month" onclick="setView('month')">Month</button>
   </div>
+  <div class="sep"></div>
+  <button class="btn" id="btn-search" onclick="toggleSearch()">&#128269; Search</button>
 </header>
 
-<div id="board"><div class="loading">Loading...</div></div>
+<div id="content">
+  <div id="board"><div class="loading">Loading...</div></div>
+  <div id="search-panel">
+    <div class="search-bar">
+      <input id="search-input" type="search" placeholder="Search titles and URLs…"
+             oninput="onSearchInput()" autocomplete="off">
+      <button class="btn" onclick="toggleSearch()">Close</button>
+    </div>
+    <div id="search-results">
+      <div class="search-empty">Type to search your history…</div>
+    </div>
+  </div>
+</div>
 
 <script>
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -430,6 +529,88 @@ function renderMonth(first, data) {
 }
 
 load();
+
+// ── Search ────────────────────────────────────────────────────────────────────
+
+let searchTimer = null;
+
+function toggleSearch() {
+  const panel = document.getElementById('search-panel');
+  const btn   = document.getElementById('btn-search');
+  const open  = panel.classList.toggle('visible');
+  btn.classList.toggle('active', open);
+  if (open) document.getElementById('search-input').focus();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const panel = document.getElementById('search-panel');
+    if (panel.classList.contains('visible')) toggleSearch();
+  }
+});
+
+function onSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(doSearch, 280);
+}
+
+async function doSearch() {
+  const q = document.getElementById('search-input').value.trim();
+  const box = document.getElementById('search-results');
+  if (!q) {
+    box.innerHTML = '<div class="search-empty">Type to search your history…</div>';
+    return;
+  }
+  box.innerHTML = '<div class="search-empty">Searching…</div>';
+  try {
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (!data.length) {
+      box.innerHTML = '<div class="search-empty">No results found.</div>';
+      return;
+    }
+    box.innerHTML = '';
+    data.forEach(item => {
+      const a = document.createElement('a');
+      a.className = 'sr-item';
+      a.href = item.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.title = item.url;
+
+      const img = document.createElement('img');
+      img.className = 'fav';
+      img.src = `https://www.google.com/s2/favicons?domain=${item.domain}&sz=16`;
+      img.onerror = function() { this.style.visibility = 'hidden'; };
+
+      const meta = document.createElement('div');
+      meta.className = 'sr-meta';
+      const title = document.createElement('div');
+      title.className = 'sr-title';
+      title.textContent = item.title || item.url;
+      const url = document.createElement('div');
+      url.className = 'sr-url';
+      url.textContent = item.url;
+      meta.append(title, url);
+
+      const right = document.createElement('div');
+      right.className = 'sr-right';
+      const date = document.createElement('div');
+      date.className = 'sr-date';
+      date.textContent = item.day || '';
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = item.visits;
+      right.append(date, badge);
+
+      a.append(img, meta, right);
+      box.appendChild(a);
+    });
+  } catch (err) {
+    box.innerHTML = `<div class="search-empty" style="color:#e55">Error: ${err.message}</div>`;
+  }
+}
 </script>
 </body>
 </html>
