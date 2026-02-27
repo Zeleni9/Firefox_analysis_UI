@@ -1,0 +1,55 @@
+# Python bytecode / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build / packaging
+build/
+dist/
+.eggs/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables
+.env
+.env.*
+
+# Testing / lint / type-check caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.pyre/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Flask
+instance/
+.webassets-cache
+
+# Local data / SQLite
+*.sqlite
+*.sqlite3
+local_testing/
+
+# Logs / runtime
+*.log
+*.pid
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS files
+.DS_Store
+
+# Local templates
+local_testing/
