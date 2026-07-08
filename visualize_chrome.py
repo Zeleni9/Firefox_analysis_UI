@@ -55,6 +55,49 @@ SEARCH_QUERY = """
     LIMIT 200
 """
 
+INSIGHTS_QUERY = """
+    SELECT u.url, u.title, COUNT(*) AS visits
+    FROM visits v
+    JOIN urls u ON v.url = u.id
+    WHERE u.url LIKE 'http%'
+      {date_filter}
+    GROUP BY u.id
+    ORDER BY visits DESC
+"""
+
+INSIGHTS_STATS_QUERY = """
+    SELECT
+        COUNT(*) AS total_visits,
+        COUNT(DISTINCT date((v.visit_time / 1000000) - 11644473600, 'unixepoch', 'localtime')) AS active_days,
+        MIN(date((v.visit_time / 1000000) - 11644473600, 'unixepoch', 'localtime')) AS first_day,
+        MAX(date((v.visit_time / 1000000) - 11644473600, 'unixepoch', 'localtime')) AS last_day
+    FROM visits v
+    JOIN urls u ON v.url = u.id
+    WHERE u.url LIKE 'http%'
+      {date_filter}
+"""
+
+DOMAIN_URLS_QUERY = """
+    SELECT u.url, u.title, COUNT(*) AS visits
+    FROM visits v
+    JOIN urls u ON v.url = u.id
+    WHERE u.url LIKE 'http%'
+      {date_filter}
+      AND (
+        u.url = :http_exact OR u.url = :https_exact OR
+        u.url = :http_www_exact OR u.url = :https_www_exact OR
+        u.url LIKE :http_path OR u.url LIKE :https_path OR
+        u.url LIKE :http_www_path OR u.url LIKE :https_www_path OR
+        u.url LIKE :http_query OR u.url LIKE :https_query OR
+        u.url LIKE :http_www_query OR u.url LIKE :https_www_query OR
+        u.url LIKE :http_hash OR u.url LIKE :https_hash OR
+        u.url LIKE :http_www_hash OR u.url LIKE :https_www_hash
+      )
+    GROUP BY u.id
+    ORDER BY visits DESC
+    LIMIT :limit
+"""
+
 def open_db():
     uri = "file:" + DB_PATH.replace("?", "%3F") + "?mode=ro&immutable=1"
     return sqlite3.connect(uri, uri=True)
@@ -63,7 +106,7 @@ def load_takeout_index(path):
     with open(path, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
 
-    entries = payload.get("Browser History", []) if isinstance(payload, dict) else []
+    entries = payload.get("Browser History", []) if isinstance(payload, dict) else payload
     history = {}
     urls = {}
 
@@ -71,20 +114,26 @@ def load_takeout_index(path):
         if not isinstance(entry, dict):
             continue
 
-        url = entry.get("url", "")
+        url = entry.get("url") or entry.get("titleUrl") or ""
         if not isinstance(url, str) or not url.startswith("http"):
             continue
 
         raw_usec = entry.get("time_usec")
-        if raw_usec is None:
+        raw_time = entry.get("time")
+        if raw_usec is not None:
+            try:
+                ts = int(raw_usec) / 1_000_000
+            except (TypeError, ValueError):
+                continue
+        elif isinstance(raw_time, str):
+            try:
+                ts = datetime.fromisoformat(raw_time.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+        else:
             continue
 
-        try:
-            ts_usec = int(raw_usec)
-        except (TypeError, ValueError):
-            continue
-
-        day = datetime.fromtimestamp(ts_usec / 1_000_000).strftime("%Y-%m-%d")
+        day = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
         domain = extract_domain(url)
 
         history.setdefault(day, {})
@@ -112,6 +161,137 @@ def iso_to_chrome_us(iso, end=False):
 def extract_domain(url):
     m = re.match(r"^https?://(?:www\.)?([^/?#]+)", url)
     return m.group(1) if m else url
+
+def date_filter_params(start, end):
+    if bool(start) != bool(end):
+        raise ValueError("start and end must be provided together")
+    if not start:
+        return "", {}
+    return "AND v.visit_time BETWEEN :start AND :end", {
+        "start": iso_to_chrome_us(start),
+        "end": iso_to_chrome_us(end, end=True),
+    }
+
+def domain_match_params(domain):
+    return {
+        "http_exact": f"http://{domain}",
+        "https_exact": f"https://{domain}",
+        "http_www_exact": f"http://www.{domain}",
+        "https_www_exact": f"https://www.{domain}",
+        "http_path": f"http://{domain}/%",
+        "https_path": f"https://{domain}/%",
+        "http_www_path": f"http://www.{domain}/%",
+        "https_www_path": f"https://www.{domain}/%",
+        "http_query": f"http://{domain}?%",
+        "https_query": f"https://{domain}?%",
+        "http_www_query": f"http://www.{domain}?%",
+        "https_www_query": f"https://www.{domain}?%",
+        "http_hash": f"http://{domain}#%",
+        "https_hash": f"https://{domain}#%",
+        "http_www_hash": f"http://www.{domain}#%",
+        "https_www_hash": f"https://www.{domain}#%",
+    }
+
+def in_range(day, start, end):
+    return (not start or start <= day) and (not end or day <= end)
+
+def format_insights(rows, stats, limit):
+    total = stats["total_visits"] or 0
+    domains = {}
+    top_urls = []
+
+    for row in rows:
+        visits = row["visits"]
+        domain = extract_domain(row["url"])
+        domains[domain] = domains.get(domain, 0) + visits
+        if len(top_urls) < limit:
+            top_urls.append({
+                "url": row["url"],
+                "title": row["title"] or row["url"],
+                "domain": domain,
+                "visits": visits,
+                "share": (visits / total * 100) if total else 0,
+            })
+
+    top_domains = sorted(domains.items(), key=lambda x: (-x[1], x[0]))[:limit]
+    return {
+        "summary": {
+            "total_visits": total,
+            "active_days": stats["active_days"] or 0,
+            "first_day": stats["first_day"],
+            "last_day": stats["last_day"],
+            "domain_count": len(domains),
+        },
+        "domains": [
+            {
+                "domain": domain,
+                "visits": visits,
+                "share": (visits / total * 100) if total else 0,
+            }
+            for domain, visits in top_domains
+        ],
+        "urls": top_urls,
+    }
+
+def takeout_insights(start, end, limit):
+    domain_totals = {}
+    url_totals = {}
+    active_days = 0
+    first_day = None
+    last_day = None
+    total_visits = 0
+
+    for day, sites in TAKEOUT_INDEX["history"].items():
+        if not in_range(day, start, end):
+            continue
+        if sites:
+            active_days += 1
+            first_day = day if first_day is None or day < first_day else first_day
+            last_day = day if last_day is None or day > last_day else last_day
+        for domain, visits in sites.items():
+            domain_totals[domain] = domain_totals.get(domain, 0) + visits
+            total_visits += visits
+
+    for (day, domain), url_rows in TAKEOUT_INDEX["urls"].items():
+        if not in_range(day, start, end):
+            continue
+        for url, info in url_rows.items():
+            if url not in url_totals:
+                url_totals[url] = {
+                    "url": info["url"],
+                    "title": info["title"],
+                    "domain": domain,
+                    "visits": 0,
+                }
+            url_totals[url]["visits"] += info["visits"]
+
+    top_domains = sorted(domain_totals.items(), key=lambda x: (-x[1], x[0]))[:limit]
+    top_urls = sorted(url_totals.values(), key=lambda x: (-x["visits"], x["url"]))[:limit]
+
+    return {
+        "summary": {
+            "total_visits": total_visits,
+            "active_days": active_days,
+            "first_day": first_day,
+            "last_day": last_day,
+            "domain_count": len(domain_totals),
+        },
+        "domains": [
+            {
+                "domain": domain,
+                "visits": visits,
+                "share": (visits / total_visits * 100) if total_visits else 0,
+            }
+            for domain, visits in top_domains
+        ],
+        "urls": [
+            {
+                **item,
+                "share": (item["visits"] / total_visits * 100) if total_visits else 0,
+            }
+            for item in top_urls
+        ],
+    }
 
 @app.route("/")
 def index():
@@ -226,6 +406,80 @@ def api_search():
             "title": row["title"] or row["url"],
             "domain": extract_domain(row["url"]),
             "day": row["day"],
+            "visits": row["visits"],
+        }
+        for row in rows
+    ])
+
+@app.route("/api/insights")
+def api_insights():
+    start, end = request.args.get("start", ""), request.args.get("end", "")
+    limit = min(max(request.args.get("limit", default=50, type=int), 1), 200)
+
+    if bool(start) != bool(end):
+        return jsonify({"error": "start and end must be provided together"}), 400
+
+    if USE_TAKEOUT_JSON:
+        return jsonify(takeout_insights(start, end, limit))
+
+    try:
+        date_filter, params = date_filter_params(start, end)
+        conn = open_db()
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(INSIGHTS_QUERY.format(date_filter=date_filter), params).fetchall()
+        stats = conn.execute(INSIGHTS_STATS_QUERY.format(date_filter=date_filter), params).fetchone()
+        conn.close()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify(format_insights(rows, stats, limit))
+
+@app.route("/api/domain-urls")
+def api_domain_urls():
+    domain = request.args.get("domain", "").strip()
+    start, end = request.args.get("start", ""), request.args.get("end", "")
+    limit = min(max(request.args.get("limit", default=100, type=int), 1), 500)
+    if not domain:
+        return jsonify({"error": "domain required"}), 400
+    if bool(start) != bool(end):
+        return jsonify({"error": "start and end must be provided together"}), 400
+
+    if USE_TAKEOUT_JSON:
+        rows = []
+        for (day, row_domain), url_rows in TAKEOUT_INDEX["urls"].items():
+            if row_domain != domain or not in_range(day, start, end):
+                continue
+            rows.extend(url_rows.values())
+
+        merged = {}
+        for row in rows:
+            url = row["url"]
+            if url not in merged:
+                merged[url] = {
+                    "url": row["url"],
+                    "title": row["title"],
+                    "domain": domain,
+                    "visits": 0,
+                }
+            merged[url]["visits"] += row["visits"]
+        return jsonify(sorted(merged.values(), key=lambda x: (-x["visits"], x["url"]))[:limit])
+
+    try:
+        date_filter, params = date_filter_params(start, end)
+        params.update(domain_match_params(domain))
+        params["limit"] = limit
+        conn = open_db()
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(DOMAIN_URLS_QUERY.format(date_filter=date_filter), params).fetchall()
+        conn.close()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify([
+        {
+            "url": row["url"],
+            "title": row["title"] or row["url"],
+            "domain": extract_domain(row["url"]),
             "visits": row["visits"],
         }
         for row in rows

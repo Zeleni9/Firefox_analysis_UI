@@ -244,6 +244,180 @@ header h1 span { color: #ff7139; }
   gap: 2px;
 }
 .sr-date { font-size: 0.65rem; color: #bbb; }
+
+/* ── Insights panel ── */
+#insights-panel {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: #f0f2f5;
+  flex-direction: column;
+  padding: 1rem;
+  gap: 0.75rem;
+  overflow: hidden;
+}
+#insights-panel.visible { display: flex; }
+
+.insights-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+.insights-toolbar select,
+.insights-toolbar input {
+  height: 34px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  color: #1a1a2e;
+  font-size: 0.82rem;
+  outline: none;
+}
+.insights-toolbar select { padding: 0 0.5rem; }
+.insights-toolbar input[type="search"] {
+  min-width: 220px;
+  padding: 0 0.65rem;
+}
+.insights-toolbar input[type="date"] {
+  width: 136px;
+  padding: 0 0.45rem;
+}
+.insights-toolbar select:focus,
+.insights-toolbar input:focus {
+  border-color: #ff7139;
+  box-shadow: 0 0 0 2px rgba(255,113,57,0.15);
+}
+.insights-toolbar .btn {
+  background: #4b5563;
+  color: #fff;
+}
+.insights-toolbar .btn:hover { background: #374151; }
+.insights-range-label {
+  color: #777;
+  font-size: 0.78rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+#insights-results {
+  flex: 1;
+  overflow: auto;
+}
+.insights-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.metric {
+  background: #fff;
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+}
+.metric-value {
+  color: #1a1a2e;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.metric-label {
+  color: #999;
+  font-size: 0.68rem;
+  margin-top: 0.2rem;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.insights-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr);
+  gap: 0.75rem;
+  min-height: 0;
+}
+.insights-section {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+  overflow: hidden;
+}
+.insights-section h2 {
+  font-size: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid #f0f0f0;
+}
+.insights-list {
+  max-height: calc(100vh - 245px);
+  overflow: auto;
+}
+.ins-domain,
+.ins-url {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.48rem 0.85rem;
+  border-bottom: 1px solid #f6f6f6;
+  color: inherit;
+  text-decoration: none;
+}
+.ins-domain {
+  cursor: pointer;
+  position: relative;
+}
+.ins-domain:hover,
+.ins-domain.active,
+.ins-url:hover { background: #fafafa; }
+.ins-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(255,113,57,0.08);
+  pointer-events: none;
+}
+.ins-rank {
+  width: 1.7rem;
+  color: #aaa;
+  font-size: 0.68rem;
+  text-align: right;
+  flex-shrink: 0;
+  position: relative;
+}
+.ins-main {
+  min-width: 0;
+  flex: 1;
+  position: relative;
+}
+.ins-title {
+  color: #1a1a2e;
+  font-size: 0.78rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ins-sub {
+  color: #999;
+  font-size: 0.66rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.ins-count {
+  flex-shrink: 0;
+  min-width: 3.6rem;
+  color: #555;
+  font-size: 0.72rem;
+  text-align: right;
+  position: relative;
+}
+
+@media (max-width: 900px) {
+  .insights-summary,
+  .insights-layout { grid-template-columns: 1fr; }
+  .insights-toolbar { flex-wrap: wrap; }
+  .insights-range-label { width: 100%; margin-left: 0; }
+  .insights-list { max-height: none; }
+}
 </style>
 </head>
 <body>
@@ -263,6 +437,7 @@ header h1 span { color: #ff7139; }
   </div>
   <div class="sep"></div>
   <button class="btn" id="btn-search" onclick="toggleSearch()">&#128269; Search</button>
+  <button class="btn" id="btn-insights" onclick="toggleInsights()">Insights</button>
 </header>
 
 <div id="content">
@@ -277,6 +452,27 @@ header h1 span { color: #ff7139; }
       <div class="search-empty">Type to search your history…</div>
     </div>
   </div>
+  <div id="insights-panel">
+    <div class="insights-toolbar">
+      <select id="insights-range" onchange="onInsightsRangeChange()">
+        <option value="current">Current view</option>
+        <option value="30">Last 30 days</option>
+        <option value="365">Last 12 months</option>
+        <option value="custom">Custom range</option>
+        <option value="all">All time</option>
+      </select>
+      <input id="insights-start" type="date" onchange="onInsightsDateInput()">
+      <input id="insights-end" type="date" onchange="onInsightsDateInput()">
+      <input id="insights-filter" type="search" placeholder="Filter domains…"
+             oninput="renderInsights()" autocomplete="off">
+      <button class="btn" onclick="downloadInsightsCsv()">Export CSV</button>
+      <button class="btn" onclick="toggleInsights()">Close</button>
+      <span class="insights-range-label" id="insights-range-label"></span>
+    </div>
+    <div id="insights-results">
+      <div class="search-empty">Loading insights…</div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -286,6 +482,9 @@ const MO = ['January', 'February', 'March', 'April', 'May', 'June',
 
 let offset = 0, view = 'week';
 const histCache = {}, urlCache = {};
+let insightsData = null;
+let insightsRange = null;
+let selectedInsightDomain = null;
 
 // ── Dates ─────────────────────────────────────────────────────────────────────
 
@@ -369,6 +568,11 @@ async function load() {
   try {
     const data = await fetchHistory(s, e);
     view === 'week' ? renderWeek(start, data) : renderMonth(start, data);
+    const insights = document.getElementById('insights-panel');
+    if (insights.classList.contains('visible') &&
+        document.getElementById('insights-range').value === 'current') {
+      loadInsights(true);
+    }
   } catch (err) {
     board.innerHTML = `<div class="loading" style="color:#e55">Error: ${err.message}</div>`;
   }
@@ -539,6 +743,7 @@ function toggleSearch() {
   const btn   = document.getElementById('btn-search');
   const open  = panel.classList.toggle('visible');
   btn.classList.toggle('active', open);
+  if (open) closeInsights();
   if (open) document.getElementById('search-input').focus();
 }
 
@@ -546,6 +751,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     const panel = document.getElementById('search-panel');
     if (panel.classList.contains('visible')) toggleSearch();
+    const insights = document.getElementById('insights-panel');
+    if (insights.classList.contains('visible')) toggleInsights();
   }
 });
 
@@ -610,6 +817,314 @@ async function doSearch() {
   } catch (err) {
     box.innerHTML = `<div class="search-empty" style="color:#e55">Error: ${err.message}</div>`;
   }
+}
+
+// ── Insights ─────────────────────────────────────────────────────────────────
+
+function closeInsights() {
+  const panel = document.getElementById('insights-panel');
+  const btn = document.getElementById('btn-insights');
+  panel.classList.remove('visible');
+  btn.classList.remove('active');
+}
+
+function toggleInsights() {
+  const panel = document.getElementById('insights-panel');
+  const btn = document.getElementById('btn-insights');
+  const open = panel.classList.toggle('visible');
+  btn.classList.toggle('active', open);
+  if (open) {
+    const search = document.getElementById('search-panel');
+    if (search.classList.contains('visible')) toggleSearch();
+    loadInsights(false);
+  }
+}
+
+function computedInsightsRange(mode) {
+  if (mode === 'all') {
+    return { mode, start: '', end: '', label: 'All time' };
+  }
+
+  if (mode === 'current') {
+    const [start, end] = view === 'week' ? weekBounds(offset) : monthBounds(offset);
+    const s = toIso(start), e = toIso(end);
+    return { mode, start: s, end: e, label: `${s} \u2014 ${e}` };
+  }
+
+  const days = Number(mode);
+  const end = startOfToday();
+  const start = new Date(end);
+  start.setDate(end.getDate() - days + 1);
+  const s = toIso(start), e = toIso(end);
+  return { mode, start: s, end: e, label: `${s} \u2014 ${e}` };
+}
+
+function setInsightsDateInputs(range) {
+  document.getElementById('insights-start').value = range.start || '';
+  document.getElementById('insights-end').value = range.end || '';
+}
+
+function getInsightsRange() {
+  const mode = document.getElementById('insights-range').value;
+  if (mode !== 'custom') {
+    const range = computedInsightsRange(mode);
+    setInsightsDateInputs(range);
+    return range;
+  }
+
+  let start = document.getElementById('insights-start').value;
+  let end = document.getElementById('insights-end').value;
+  if (!start || !end) {
+    const fallback = computedInsightsRange('current');
+    start = start || fallback.start;
+    end = end || fallback.end;
+    setInsightsDateInputs({ start, end });
+  }
+  if (start > end) {
+    [start, end] = [end, start];
+    setInsightsDateInputs({ start, end });
+  }
+  return { mode, start, end, label: `${start} \u2014 ${end}` };
+}
+
+function onInsightsRangeChange() {
+  const mode = document.getElementById('insights-range').value;
+  if (mode !== 'custom') setInsightsDateInputs(computedInsightsRange(mode));
+  loadInsights(true);
+}
+
+function onInsightsDateInput() {
+  document.getElementById('insights-range').value = 'custom';
+  loadInsights(true);
+}
+
+function insightsUrl(path, range, limit) {
+  const params = new URLSearchParams();
+  if (range.start && range.end) {
+    params.set('start', range.start);
+    params.set('end', range.end);
+  }
+  if (limit) params.set('limit', String(limit));
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+async function loadInsights(force) {
+  const panel = document.getElementById('insights-panel');
+  if (!panel.classList.contains('visible')) return;
+
+  const range = getInsightsRange();
+  const sameRange = insightsRange &&
+    insightsRange.mode === range.mode &&
+    insightsRange.start === range.start &&
+    insightsRange.end === range.end;
+
+  document.getElementById('insights-range-label').textContent = range.label;
+  if (!force && sameRange && insightsData) {
+    renderInsights();
+    return;
+  }
+
+  selectedInsightDomain = null;
+  insightsRange = range;
+  const box = document.getElementById('insights-results');
+  box.innerHTML = '<div class="search-empty">Loading insights…</div>';
+
+  try {
+    const r = await fetch(insightsUrl('/api/insights', range, 50));
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || 'HTTP ' + r.status); }
+    insightsData = await r.json();
+    renderInsights();
+  } catch (err) {
+    box.innerHTML = `<div class="search-empty" style="color:#e55">Error: ${err.message}</div>`;
+  }
+}
+
+function fmtInt(n) {
+  return Number(n || 0).toLocaleString();
+}
+
+function fmtShare(n) {
+  return `${Number(n || 0).toFixed(1)}%`;
+}
+
+function renderInsights() {
+  if (!insightsData) return;
+  const box = document.getElementById('insights-results');
+  const filter = document.getElementById('insights-filter').value.trim().toLowerCase();
+  const summary = insightsData.summary || {};
+  const domains = (insightsData.domains || []).filter(item =>
+    !filter || item.domain.toLowerCase().includes(filter)
+  );
+
+  if (domains.length && !domains.some(item => item.domain === selectedInsightDomain)) {
+    selectedInsightDomain = domains[0].domain;
+  }
+  if (!domains.length) selectedInsightDomain = null;
+
+  box.innerHTML = '';
+
+  const summaryEl = document.createElement('div');
+  summaryEl.className = 'insights-summary';
+  [
+    ['Visits', fmtInt(summary.total_visits)],
+    ['Domains', fmtInt(summary.domain_count)],
+    ['Active days', fmtInt(summary.active_days)],
+    ['Range', summary.first_day && summary.last_day ? `${summary.first_day} \u2014 ${summary.last_day}` : 'No visits'],
+  ].forEach(([label, value]) => {
+    const metric = document.createElement('div');
+    metric.className = 'metric';
+    metric.innerHTML = `<div class="metric-value">${value}</div><div class="metric-label">${label}</div>`;
+    summaryEl.appendChild(metric);
+  });
+  box.appendChild(summaryEl);
+
+  const layout = document.createElement('div');
+  layout.className = 'insights-layout';
+
+  const domainSection = document.createElement('section');
+  domainSection.className = 'insights-section';
+  domainSection.innerHTML = '<h2>Top Domains</h2>';
+  const domainList = document.createElement('div');
+  domainList.className = 'insights-list';
+  if (!domains.length) {
+    domainList.innerHTML = '<div class="search-empty">No domains found.</div>';
+  } else {
+    const maxVisits = Math.max(...domains.map(x => x.visits), 1);
+    domains.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'ins-domain' + (item.domain === selectedInsightDomain ? ' active' : '');
+      row.onclick = () => selectInsightDomain(item.domain);
+
+      const bar = document.createElement('div');
+      bar.className = 'ins-bar';
+      bar.style.width = `${Math.max(2, item.visits / maxVisits * 100)}%`;
+
+      const rank = document.createElement('div');
+      rank.className = 'ins-rank';
+      rank.textContent = idx + 1;
+
+      const main = document.createElement('div');
+      main.className = 'ins-main';
+      const title = document.createElement('div');
+      title.className = 'ins-title';
+      title.textContent = item.domain;
+      const sub = document.createElement('div');
+      sub.className = 'ins-sub';
+      sub.textContent = `${fmtShare(item.share)} of visits`;
+      main.append(title, sub);
+
+      const count = document.createElement('div');
+      count.className = 'ins-count';
+      count.textContent = fmtInt(item.visits);
+
+      row.append(bar, rank, main, count);
+      domainList.appendChild(row);
+    });
+  }
+  domainSection.appendChild(domainList);
+
+  const urlSection = document.createElement('section');
+  urlSection.className = 'insights-section';
+  const urlHeading = document.createElement('h2');
+  urlHeading.textContent = selectedInsightDomain ? `Top URLs for ${selectedInsightDomain}` : 'Top URLs';
+  urlSection.appendChild(urlHeading);
+  const urlList = document.createElement('div');
+  urlList.className = 'insights-list';
+  urlList.id = 'insight-url-list';
+  urlSection.appendChild(urlList);
+
+  layout.append(domainSection, urlSection);
+  box.appendChild(layout);
+
+  selectedInsightDomain ? loadInsightDomainUrls(selectedInsightDomain) : renderInsightUrls(insightsData.urls || []);
+}
+
+function renderInsightUrls(urls) {
+  const list = document.getElementById('insight-url-list');
+  if (!list) return;
+  if (!urls.length) {
+    list.innerHTML = '<div class="search-empty">No URLs found.</div>';
+    return;
+  }
+  list.innerHTML = '';
+  urls.forEach((item, idx) => {
+    const a = document.createElement('a');
+    a.className = 'ins-url';
+    a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.title = item.url;
+
+    const img = document.createElement('img');
+    img.className = 'fav';
+    img.src = `https://www.google.com/s2/favicons?domain=${item.domain}&sz=16`;
+    img.onerror = function() { this.style.visibility = 'hidden'; };
+
+    const rank = document.createElement('div');
+    rank.className = 'ins-rank';
+    rank.textContent = idx + 1;
+
+    const main = document.createElement('div');
+    main.className = 'ins-main';
+    const title = document.createElement('div');
+    title.className = 'ins-title';
+    title.textContent = item.title || item.url;
+    const sub = document.createElement('div');
+    sub.className = 'ins-sub';
+    sub.textContent = item.url;
+    main.append(title, sub);
+
+    const count = document.createElement('div');
+    count.className = 'ins-count';
+    count.textContent = fmtInt(item.visits);
+
+    a.append(rank, img, main, count);
+    list.appendChild(a);
+  });
+}
+
+async function selectInsightDomain(domain) {
+  selectedInsightDomain = domain;
+  renderInsights();
+}
+
+async function loadInsightDomainUrls(domain) {
+  const list = document.getElementById('insight-url-list');
+  if (!list || !insightsRange) return;
+  list.innerHTML = '<div class="search-empty">Loading URLs…</div>';
+  try {
+    const params = new URLSearchParams();
+    params.set('domain', domain);
+    params.set('limit', '100');
+    if (insightsRange.start && insightsRange.end) {
+      params.set('start', insightsRange.start);
+      params.set('end', insightsRange.end);
+    }
+    const r = await fetch(`/api/domain-urls?${params.toString()}`);
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || 'HTTP ' + r.status); }
+    renderInsightUrls(await r.json());
+  } catch (err) {
+    list.innerHTML = `<div class="search-empty" style="color:#e55">Error: ${err.message}</div>`;
+  }
+}
+
+function downloadInsightsCsv() {
+  if (!insightsData) return;
+  const rows = [['domain', 'visits', 'share_percent']];
+  (insightsData.domains || []).forEach(item => {
+    rows.push([item.domain, item.visits, Number(item.share || 0).toFixed(2)]);
+  });
+  const csv = rows.map(row => row.map(value => {
+    const text = String(value).replace(/"/g, '""');
+    return /[",\n]/.test(text) ? `"${text}"` : text;
+  }).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'history-insights.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 </script>
 </body>
